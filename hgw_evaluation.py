@@ -154,13 +154,14 @@ def lam_curve(a: Analysis, form: str, exps=LAM_CURVE_EXPS) -> list[dict]:
 
 def _highs_row(a: Analysis, label: str, lam: float | None, hard: bool, T: float | None = None, ref_a: float | None = None) -> dict:
     T = a.T if T is None else T
-    plan = A.highs_plan(a.mats, T, lam, hard=hard)
+    solve = getattr(A, "highs_solve", None)      # alter Modulstand im Cache kennt nur highs_plan: dann ohne Status
+    plan, status = solve(a.mats, T, lam, hard=hard) if solve else (A.highs_plan(a.mats, T, lam, hard=hard), None)
     if plan is None:
-        return {"label": label, "lam": lam, "plan": None, "a": None, "b": None, "v": None, "hit": False, "loss": None}
+        return {"label": label, "lam": lam, "plan": None, "a": None, "b": None, "v": None, "hit": False, "loss": None, "status": status}
     va, vb = A.plan_value(a.mats[0], plan), A.plan_value(a.mats[1], plan)
     v = max(0.0, vb - T)
     ok = ref_a is not None and abs(va - ref_a) < 1e-7 and v <= 1e-9
-    return {"label": label, "lam": lam, "plan": plan, "a": va, "b": vb, "v": v, "hit": ok, "loss": None if ref_a is None or not ref_a else (va - ref_a) / ref_a}
+    return {"label": label, "lam": lam, "plan": plan, "a": va, "b": vb, "v": v, "hit": ok, "loss": None if ref_a is None or not ref_a else (va - ref_a) / ref_a, "status": status}
 
 
 def highs_rows(a: Analysis, lam_now: float) -> list[dict]:
@@ -174,6 +175,12 @@ def highs_rows(a: Analysis, lam_now: float) -> list[dict]:
     return rows
 
 
+def _exact_penalty_picks_cost_optimum(p, T: float, a_opt: float, lam: float = 1e6) -> bool:
+    """Ist das die Schwelle verletzende Kostenoptimum auch nach der Aufzählung das Minimum der linearen Strafe? Dann ist es kein Toleranzeffekt."""
+    j = A.chosen(p, T, "linear", lam)
+    return bool(p.sB[j] > T and abs(p.sA[j] - a_opt) < 1e-9)
+
+
 def tolerance_rows(a: Analysis) -> list[dict]:
     """Die Schwelle liegt delta unter der Zeitsumme des Kostenoptimums: liefert HiGHS (hart und mit Strafe, lam = 10^6) das nur um delta verletzende Kostenoptimum?"""
     rows = []
@@ -182,7 +189,8 @@ def tolerance_rows(a: Analysis) -> list[dict]:
         hard = _highs_row(a, "hart", None, True, T=T, ref_a=a.a_opt)
         soft = _highs_row(a, "weich", 1e6, False, T=T, ref_a=a.a_opt)
         rows.append({"delta": d, "hard_violates": hard["plan"] is not None and hard["b"] > T and abs(hard["a"] - a.a_opt) < 1e-9,
-                     "soft_violates": soft["plan"] is not None and soft["b"] > T and abs(soft["a"] - a.a_opt) < 1e-9})
+                     "soft_violates": soft["plan"] is not None and soft["b"] > T and abs(soft["a"] - a.a_opt) < 1e-9,
+                     "soft_exact": _exact_penalty_picks_cost_optimum(a.prob, T, a.a_opt) if a.prob is not None else None})
     return rows
 
 
@@ -303,7 +311,7 @@ def highs_sweep(fams=(0, 1, 2), lams=C.SOLVER_LAMS, tau: int = C.SOLVER_TAU) -> 
 
 def tolerance_sweep(fam: int = 2, deltas=C.SOLVER_DELTAS) -> dict:
     """Reelle Werte: die Schwelle liegt delta unter der Zeitsumme des Kostenoptimums; in wie vielen Instanzen liefert HiGHS (hart beziehungsweise Strafe lam = 10^6) das nur um delta verletzende Kostenoptimum?"""
-    out = {d: {"hard": 0, "soft": 0} for d in deltas}
+    out = {d: {"hard": 0, "soft": 0, "soft_exact": 0} for d in deltas}
     probs = _problems(fam)
     for _, mats, p in probs:
         a_opt, b_a = p.sA.min().item(), p.bA
@@ -312,7 +320,8 @@ def tolerance_sweep(fam: int = 2, deltas=C.SOLVER_DELTAS) -> dict:
             ph, ps = A.highs_plan(mats, T, hard=True), A.highs_plan(mats, T, 1e6)
             out[d]["hard"] += ph is not None and A.plan_value(mats[1], ph) > T and abs(A.plan_value(mats[0], ph) - a_opt) < 1e-9
             out[d]["soft"] += ps is not None and A.plan_value(mats[1], ps) > T and abs(A.plan_value(mats[0], ps) - a_opt) < 1e-9
-    return {d: {"hard": int(v["hard"]), "soft": int(v["soft"]), "seeds": len(probs)} for d, v in out.items()}
+            out[d]["soft_exact"] += _exact_penalty_picks_cost_optimum(p, T, a_opt)
+    return {d: {"hard": int(v["hard"]), "soft": int(v["soft"]), "soft_exact": int(v["soft_exact"]), "seeds": len(probs)} for d, v in out.items()}
 
 
 # --- Verdikte ------------------------------------------------------------------------------------------------------------------------------
@@ -336,7 +345,7 @@ def verdict_penalty(r: dict, ts: dict, ls: dict) -> tuple[str, str]:
         if r["hit"]:
             return "success", (f"Die Schwelle ist unzulässig; die {name} wählt bei λ = {lam} den Plan mit der kleinsten Verletzung ({value_text(r['v'])}) und den kleinsten Kosten dabei (A = {value_text(r['a'])}). "
                                f"Hart gäbe es nichts.")
-        why = ("A geht in float64 verloren: bei diesem Gewicht ist λ · v so groß, dass die Kosten A die Summe nicht mehr verändern, und unter den Plänen mit gleicher Strafe entscheidet die Reihenfolge"
+        why = ("A geht in float64 verloren: bei diesem Gewicht ist λ · v so groß, dass die Kostenunterschiede beim Addieren weggerundet werden, und unter den Plänen mit gleicher Strafe entscheidet die Reihenfolge"
                if r["form"] == "linear" and r["lam"] >= ls["lin"] else "das Gewicht ist zu klein: ein Plan mit größerer Verletzung, aber kleineren Kosten gewinnt")
         vtxt = f"Verletzung {value_text(r['v'])} statt {value_text(ts['v_t'])}, " if r["v"] != ts["v_t"] else f"gleiche Verletzung ({value_text(r['v'])}), aber "
         return "warning", (f"Die Schwelle ist unzulässig; die {name} wählt bei λ = {lam} **nicht** den besten Plan (kleinste Verletzung, dann kleinste Kosten): {vtxt}"
@@ -392,8 +401,12 @@ def verdict_highs(rows: list[dict]) -> tuple[str, str]:
     viol = [r for r in rows[1:] if r["plan"] is not None and r["v"] > 1e-9]
     if bad:
         worst = max(bad, key=lambda r: r["loss"])
+        states = {r.get("status") for r in bad}
+        said = ("Der Löser meldet dazu keine Warnung (Status „optimal“)" if states == {0}
+                else "Der Löser meldet bei mindestens einem davon einen anderen Status als „optimal“" if states - {0, None}
+                else "Der Status des Lösers liegt hier nicht vor")
         return "warning", (f"HiGHS liefert bei {len(bad)} Gewichten einen zulässigen Plan, der **nicht** das harte Optimum ist: am schlechtesten bei {worst['label'].split(', ')[1]} mit {pct(worst['loss'])} höheren Kosten. "
-                           f"Der Löser meldet dazu keine Warnung (Status „optimal“); die Ursache ist nicht untersucht.")
+                           f"{said}; die Ursache ist nicht untersucht.")
     if viol:
         return "info", f"Bei {len(viol)} der {len(rows) - 1} Gewichte ist die Strafe zu klein: HiGHS wählt einen Plan, der die Schwelle verletzt (zuletzt bei {viol[-1]['label'].split(', ')[1]}); darüber trifft es das harte Optimum."
     return "info", f"HiGHS trifft das harte Optimum bei allen {len(rows) - 1} Gewichten des Gitters."
@@ -451,5 +464,5 @@ def verdict_highs_sweep(res: dict) -> tuple[str, str]:
 
 
 def verdict_tolerance_sweep(res: dict) -> tuple[str, str]:
-    cells = ", ".join(f"δ = {delta_text(d)}: {r['hard']} (Strafe {r['soft']})" for d, r in res.items())
+    cells = ", ".join(f"δ = {delta_text(d)}: {r['hard']} (Strafe {r['soft']}" + (f", nach Aufzählung das Minimum der Strafe in {r['soft_exact']}" if "soft_exact" in r else "") + ")" for d, r in res.items())
     return "info", f"Reelle Werte, Schwelle δ unter der Zeitsumme des Kostenoptimums: Instanzen von {next(iter(res.values()))['seeds']}, in denen HiGHS das nur um δ verletzende Kostenoptimum liefert (hart; Strafe mit λ = 10^6): {cells}."

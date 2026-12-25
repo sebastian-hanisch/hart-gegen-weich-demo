@@ -160,8 +160,13 @@ def int_bound(p: Problem, T: float) -> float | None:
 # --- HiGHS -----------------------------------------------------------------------------------------------------------------------------------
 
 def highs_plan(mats: list[np.ndarray], T: float, lam: float | None = None, hard: bool = False):
+    """Nur der Plan aus `highs_solve` (None, wenn es keinen gibt)."""
+    return highs_solve(mats, T, lam, hard)[0]
+
+
+def highs_solve(mats: list[np.ndarray], T: float, lam: float | None = None, hard: bool = False):
     """Zuordnung als ganzzahliges Programm (HiGHS über scipy.optimize.milp, Voreinstellungen).
-    Weich: min A + lam*s mit s >= B - T und s >= 0 (Schlupfvariable). Hart: B <= T als Nebenbedingung. Rückgabe: Plan oder None (unlösbar)."""
+    Weich: min A + lam*s mit s >= B - T und s >= 0 (Schlupfvariable). Hart: B <= T als Nebenbedingung. Rückgabe: (Plan oder None bei Unlösbarkeit, Status von scipy.optimize.milp; 0 heißt optimal)."""
     mA, mB = mats[0], mats[1]
     n = mA.shape[0]
     nv = n * n + (0 if hard else 1)
@@ -186,5 +191,5 @@ def highs_plan(mats: list[np.ndarray], T: float, lam: float | None = None, hard:
         ub[n * n] = np.inf
     res = milp(c, constraints=cons, integrality=integ, bounds=Bounds(0, ub))
     if res.x is None:
-        return None
-    return np.round(res.x[:n * n]).reshape(n, n).argmax(axis=1)
+        return None, res.status
+    return np.round(res.x[:n * n]).reshape(n, n).argmax(axis=1), res.status

@@ -102,6 +102,19 @@ def test_highs_verdicts():
     assert kind == "info" and "findet HiGHS **keinen** Plan" in text
 
 
+def test_highs_verdict_reads_the_solver_status():
+    """Die Aussage „Status optimal“ kommt aus dem Ergebnis des Lösers, nicht aus dem Text."""
+    def row(label, hit, status, a=10.0, loss=0.0):
+        return {"label": label, "plan": [0], "a": a, "b": 1.0, "v": 0.0, "hit": hit, "loss": loss, "status": status}
+    hard = row("hart (B ≤ T)", False, 0)
+    ok = ev.verdict_highs([hard, row("Strafe, λ = 2^40", False, 0, 15.0, 0.5)])[1]
+    other = ev.verdict_highs([hard, row("Strafe, λ = 2^40", False, 1, 15.0, 0.5)])[1]
+    assert "keine Warnung (Status „optimal“)" in ok
+    assert "keine Warnung" not in other and "anderen Status als „optimal“" in other
+    s, a = _a(P_HIGHS)
+    assert all(r["status"] == 0 for r in ev.highs_rows(a, s.lam))
+
+
 def test_tolerance_verdict_cases():
     rows = [{"delta": 1e-3, "hard_violates": False, "soft_violates": False}, {"delta": 1e-7, "hard_violates": True, "soft_violates": True}]
     kind, text = ev.verdict_tolerance(rows)

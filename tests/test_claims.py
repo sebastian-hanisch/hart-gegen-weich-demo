@@ -129,6 +129,11 @@ def test_tolerance_claims(tolerance):
     deltas = (1e-9, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-1)
     assert [tolerance[d]["hard"] for d in deltas] == [20, 20, 19, 20, 4, 0, 0] and [tolerance[d]["soft"] for d in deltas] == [20, 20, 20, 20, 4, 0, 0]
     _claim("harte Nebenbedingung: **20 / 20 / 19 / 20 / 4 / 0 / 0**; Strafe mit λ = 10⁶: **20 / 20 / 20 / 20 / 4 / 0 / 0**")
+    # Bei kleinem δ ist das verletzende Kostenoptimum auch in exakter Rechnung das Minimum der Strafe: das ist kein Toleranzeffekt
+    assert [tolerance[d]["soft_exact"] for d in deltas] == [20, 20, 18, 6, 0, 0, 0]
+    assert all(tolerance[d]["soft_exact"] <= tolerance[d]["soft"] for d in deltas)
+    _claim("**20 / 20 / 18 / 6 / 0 / 0 / 0**")
+    assert "nach Aufzählung das Minimum der Strafe in 18" in ev.verdict_tolerance_sweep(tolerance)[1]
 
 
 def test_preset_claims():

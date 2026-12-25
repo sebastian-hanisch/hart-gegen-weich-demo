@@ -229,7 +229,7 @@ if st.toggle("Gewichtssumme und λ* nachrechnen (je Familie und Schwelle)", valu
 st.markdown("---")
 
 st.subheader("🔬 Unzulässige Schwelle und zu großes Gewicht")
-st.caption("Liegt die Schwelle unter der kleinsten Zeitsumme (Regler unter 0 %), ist das harte Problem unlösbar; die Strafe liefert trotzdem einen Plan. Ein zu großes Gewicht verschluckt dann in float64 die Kosten (λ = 2^53 und mehr).")
+st.caption("Liegt die Schwelle unter der kleinsten Zeitsumme (Regler unter 0 %), ist das harte Problem unlösbar; die Strafe liefert trotzdem einen Plan. Ein zu großes Gewicht kann dann in float64 die Kosten verschlucken: über 2^53 wird λ·v + A gerundet, und ganz verschwindet A, wenn es kleiner als der halbe Abstand benachbarter Zahlen ist.")
 if a.mode == "enum":
     if ts["feasible"]:
         st.info("Die Schwelle ist hier zulässig. Stellen Sie sie unter 0 % (zum Beispiel −25 %), um den Schlupf-Fall zu sehen; das Preset „Unzulässige Schwelle“ lädt ein Beispiel.")
@@ -263,12 +263,14 @@ st.markdown("\n".join(rows_md))
 kind, text = verdict_highs(hrows)
 getattr(st, kind)(text)
 st.markdown("**Ist „hart“ im Löser hart?** Die Schwelle liegt δ unter der Zeitsumme des Kostenoptimums; das Kostenoptimum verletzt sie also um δ.")
-rows_md = ["| δ | harte Nebenbedingung liefert das nur um δ verletzende Kostenoptimum | Strafe mit λ = 10^6 liefert es |", "|---|---|---|"]
+rows_md = ["| δ | harte Nebenbedingung liefert das nur um δ verletzende Kostenoptimum | Strafe mit λ = 10^6 liefert es | es ist auch in der Aufzählung das Minimum dieser Strafe |", "|---|---|---|---|"]
 for tr in trows:
-    rows_md.append(f"| {delta_text(tr['delta'])} | {'ja' if tr['hard_violates'] else 'nein'} | {'ja' if tr['soft_violates'] else 'nein'} |")
+    exact = tr.get("soft_exact")
+    rows_md.append(f"| {delta_text(tr['delta'])} | {'ja' if tr['hard_violates'] else 'nein'} | {'ja' if tr['soft_violates'] else 'nein'} | {'–' if exact is None else 'ja' if exact else 'nein'} |")
 st.markdown("\n".join(rows_md))
 kind, text = verdict_tolerance(trows)
 getattr(st, kind)(text)
+st.caption("Die Strafspalte allein ist kein Toleranztest: Steht in der letzten Spalte „ja“, ist das verletzende Kostenoptimum wirklich das Minimum der Strafe, weil der Verstoß mehr Kosten spart, als er mit λ·δ kostet. Steht dort „nein“ und der Löser liefert es trotzdem, hat er nicht das Minimum seiner Zielfunktion gefunden.")
 st.caption("Laut Dokumentation (HiGHS, Optionen) ist `primal_feasibility_tolerance` voreingestellt auf 10⁻⁷ („Primal feasibility tolerance“); die Seite sagt nicht, ob sie auf skalierte oder unskalierte Zeilen wirkt. Die Zahlen oben sind Messungen der benutzten Version.")
 
 st.markdown("---")
@@ -292,7 +294,7 @@ st.markdown(
 | Annahme | Was passiert, wenn sie verletzt ist | Wer setzt an |
 |---|---|---|
 | **Eine Schwelle auf der Summe von B** | Mehrere Schwellen, eine Schwelle auf dem Maximum (Engpass) oder Nebenbedingungen auf den Plänen selbst ändern λ* und die Fenster; nicht gemessen | Stück 3 (Zwei Kriterien) |
-| **Endliche Planmenge** | Hier ist **jede** Strafe in exakter Rechnung ab einem endlichen Gewicht exakt, weil es nur endlich viele Verletzungen gibt; im stetigen Fall braucht die quadratische Strafe ein Gewicht gegen unendlich | Straf-/Barriere-Verfahren (Nichtlineare Optimierung) |
+| **Endliche Planmenge** | Hier ist **jede** Strafe in exakter Rechnung ab einem endlichen Gewicht exakt, weil es nur endlich viele Verletzungen gibt; im stetigen konvexen Fall braucht die quadratische Strafe bei bindender Schwelle ein Gewicht gegen unendlich | Straf-/Barriere-Verfahren (Nichtlineare Optimierung) |
 | **Die Einheit von B** | λ* der linearen Strafe skaliert mit 1/c, das der quadratischen mit 1/c², wenn man B mit c multipliziert: das Gewicht hat eine Einheit | – |
 | **HiGHS in einer Version** | Gemessen ist `scipy.optimize.milp` (HiGHS) mit Voreinstellungen in der benutzten Version; andere Löser und Versionen können andere Toleranzen und andere Grenzen der Steifheit haben. Die Ursache der Fehlwahl bei λ ≈ 10¹² ist nicht untersucht | Dokumentation des Lösers |
 | **n = 8 aufgezählt, HiGHS bis n = 12** | Schwelle, λ*, Fenster und Zielplan-Vergleich gibt es nur bis n = 8; darüber nur HiGHS | – |
@@ -315,9 +317,9 @@ with st.expander("📐 Mathematische Formulierung"):
 
 **Gewichtssumme.** $A(\pi^*) + \lambda B(\pi^*) \le A(\pi) + \lambda B(\pi)$ für alle $\pi$ ergibt: Pläne mit $B > B^*$ geben die untere Schranke $\lambda \ge \max \frac{A^* - A}{B - B^*}$, Pläne mit $B < B^*$ die obere $\lambda \le \min \frac{A - A^*}{B^* - B}$. Das Fenster ist leer (untere Schranke über der oberen), wenn der Zielplan nicht auf der unteren Hülle liegt; sind beide Schranken gleich, besteht es aus einem einzigen $\lambda$, und der Zielplan ist dort nur im Gleichstand mit anderen Plänen ein Minimierer.
 
-**Gleitkomma.** float64 hat 53 Bit Mantisse; ist $\lambda v \ge 2^{53}$, ändert das Addieren der Kosten $A$ die Summe nicht mehr, und Pläne mit gleicher Verletzung sind in der Strafe nicht mehr zu unterscheiden.
+**Gleitkomma.** float64 hat 53 Bit Mantisse: ab $2^{53}$ liegen benachbarte Zahlen mindestens 2 auseinander, und der Abstand verdoppelt sich mit jeder Zweierpotenz. Die Summe $\lambda v + A$ wird dann gerundet; ist $A$ kleiner als der halbe Abstand, ändert es sie gar nicht, und Pläne mit gleicher Verletzung sind in der Strafe nicht mehr zu unterscheiden.
 
-**Literatur.** Für die ℓ1-Strafe genügt ein endliches Gewicht oberhalb des größten Lagrange-Multiplikators; die klassische quadratische Außenstrafe braucht im stetigen Fall ein Gewicht gegen unendlich (Suchtreffer, Primärtext nicht gelesen: Berkeley ERL-M79/31, 1979; arXiv 1709.07073). HiGHS-Dokumentation (Optionen, gelesen): `primal_feasibility_tolerance` 10⁻⁷, `mip_feasibility_tolerance` 10⁻⁶ (Ganzzahligkeit), `mip_rel_gap` 10⁻⁴. Diese Demo übernimmt keine Zahl daraus; alle Zahlen sind Messungen an den Instanzfamilien der Demo.
+**Literatur.** Bei einem konvexen Problem, in dem die KKT-Bedingungen notwendig sind, genügt für die ℓ1-Strafe ein endliches Gewicht oberhalb des größten Lagrange-Multiplikators (R. M. Freund, *Penalty and Barrier Methods for Constrained Optimization*, MIT 2004, Satz 2.2); ohne Konvexität folgt das aus dem Satz nicht. Die quadratische Außenstrafe wird bei differenzierbarem konvexem Problem und bindender Schranke erst im Grenzfall eines unendlichen Gewichts exakt: an jedem zulässigen Punkt ist ihr Gradient null. HiGHS-Dokumentation (Optionen, gelesen): `primal_feasibility_tolerance` 10⁻⁷, `mip_feasibility_tolerance` 10⁻⁶ (Ganzzahligkeit), `mip_rel_gap` 10⁻⁴. Diese Demo übernimmt keine Zahl daraus; alle Zahlen sind Messungen an den Instanzfamilien der Demo.
         """
     )
 
