@@ -109,6 +109,17 @@ Weiter unten: **🔬 Die Schwelle**, **🔬 Das Strafgewicht**, **🔬 Die Gewic
 """
 )
 
+# erklaerseite:einfach:start (erzeugt von tools/set_demo_explainer.py (Website-Repo) aus tools/content/explainers/verbieten-oder-verteuern-erklaert.json, nicht von Hand ändern)
+with st.expander("💬 In einfachen Worten"):
+    st.markdown(
+        """
+Eine Zeitgrenze kann man auf zwei Arten in eine Planung einbauen. Man **verbietet** jeden Plan, der länger dauert, oder man erlaubt ihn und **verteuert** ihn mit einer Strafe für die Überschreitung. Ist die Strafe zu klein, lohnt sich der Verstoß, und der Plan sieht nur deshalb billig aus. Ist sie groß genug, wählt die Strafe denselben Plan wie das Verbot. Lässt sich die Grenze gar nicht halten, liefert das Verbot keinen Plan, die Strafe aber, wenn sie groß genug ist, den mit der kleinsten Überschreitung. Dann kann eine riesige Strafe in einem Rechner sogar die eigentlichen Kosten verschlucken. Die Demo zeigt das an einer kleinen Zuordnung von Personen zu Aufgaben mit erfundenen Zahlen.
+
+[Ausführlich und verständlich erklärt, mit Fachteil](https://sebastianhanisch.net/verbieten-oder-verteuern-erklaert.html)
+        """
+    )
+# erklaerseite:einfach:end
+
 with st.expander("So funktioniert der Vergleich", expanded=True):
     st.markdown(
         """
@@ -305,6 +316,28 @@ st.markdown(
 st.markdown("---")
 
 with st.expander("📐 Mathematische Formulierung"):
+    # erklaerseite:lesehilfe:start (erzeugt von tools/set_demo_explainer.py (Website-Repo) aus tools/content/explainers/verbieten-oder-verteuern-erklaert.json, nicht von Hand ändern)
+    st.markdown(
+        r"""
+**Lesehilfe.** Gegeben sind $n$ Personen, $n$ Aufgaben, je Paarung Kosten $a_{ij}$ und Zeit $b_{ij}$ und eine Schwelle $T$ für die Zeitsumme. Gesucht ist der Plan mit den kleinsten Kosten $A$, dessen Zeitsumme $B$ die Schwelle einhält, und das Gewicht $\lambda$, ab dem eine Strafe auf die Überschreitung denselben Plan wählt.
+
+| Symbol | Bedeutung |
+|---|---|
+| $\pi$ | Plan: welche Person welche Aufgabe übernimmt |
+| $A(\pi)$, $B(\pi)$ | Kosten und Zeitsumme des Plans |
+| $T$, $\tau$ | Schwelle und ihre Lage zwischen der kleinsten Zeitsumme und der des Kostenoptimums |
+| $\pi_A$, $B_{\min}$ | Plan mit den kleinsten Kosten und kleinste mögliche Zeitsumme |
+| $v(\pi)$ | Verletzung: um wie viel der Plan die Schwelle überschreitet |
+| $\lambda$ | Gewicht der Strafe |
+| $s$ | Schlupfvariable, die die Verletzung im Programm auffängt |
+| $\pi^*$ | Zielplan: kleinste Verletzung, dann kleinste Kosten |
+| $A^*$, $B^*$ | Kosten und Zeitsumme des Zielplans |
+| $p$, $\lambda^*_p$ | Potenz der Strafe (1 linear, 2 quadratisch) und kleinstes Gewicht, ab dem sie den Zielplan wählt |
+
+[Schritt für Schritt erklärt, mit Herleitung und Literatur](https://sebastianhanisch.net/verbieten-oder-verteuern-erklaert.html#fachleute)
+        """
+    )
+    # erklaerseite:lesehilfe:end
     st.markdown(
         r"""
 **Problem.** Gegeben $n$ Personen, $n$ Aufgaben und Matrizen $a_{ij}$ (Kosten) und $b_{ij}$ (Zeit). Ein Plan ist eine Permutation $\pi$; $A(\pi) = \sum_i a_{i\pi(i)}$, $B(\pi) = \sum_i b_{i\pi(i)}$. Die Schwelle $T$ liegt bei $T = B_{\min} + \tau\,(B(\pi_A) - B_{\min})$, wobei $\pi_A$ das Kostenoptimum ist (bei ganzen Zahlen abgerundet).
